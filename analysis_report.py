@@ -163,6 +163,9 @@ def how(what, read, mean, care):  # 給初學者的四段說明
             + '</div><div class="care"><b>要小心</b>' + care + '</div></div>')
 
 
+MK = {}  # 互動標記線的像素範圍
+
+
 def figure(title, body, explain, legend="", table=""):  # 一張圖（含標題、圖例、說明、可展開的數值表）
     FIG[0] += 1
     t = f'<details class="tv"><summary>查看這張圖的數值表</summary>{table}</details>' if table else ""
@@ -315,7 +318,7 @@ ch4 = f'''<section id="s4"><h2>4. 怎麼評估一個模型</h2>
 1.0＝每次都對、0.5＝跟丟銅板一樣。它的好處是不用先決定「幾分算陽性」的切點，只看模型<b>排序</b>排得好不好。</p>{fig_split}</section>'''
 
 # ---------- 第 5 章 訓練過程 ----------
-def curve_fig(series, ylab, yfmt, ytick_n=5, title="", ymin=None):  # 兩條線的曲線圖（橫軸：牛頓法輪數）
+def curve_fig(series, ylab, yfmt, ytick_n=5, title="", ymin=None, marker=None):  # 兩條線的曲線圖（橫軸：牛頓法輪數）
     ys = [v for s in series for _, v in s["pts"]]; lo, hi = (min(ys) if ymin is None else ymin), max(ys); pad = (hi - lo) * 0.08 or 0.01
     pl = Plot(680, 320).dom(0, n_it, lo - pad - (hi - lo) * 0.18, hi + pad)
     yt = nice_ticks(lo - pad, hi + pad, ytick_n)
@@ -323,12 +326,16 @@ def curve_fig(series, ylab, yfmt, ytick_n=5, title="", ymin=None):  # 兩條線�
     for s in series:
         pl.line(s["pts"], s["color"], title=lambda x, y, n=s["name"]: f"{n}，第 {int(x)} 輪：{yfmt(y)}")
         x, y = s["pts"][-1]; pl.label(x - 0.05, y + (hi - lo) * (0.07 if s.get("up") else -0.1), s["name"], "end")
+    if marker:  # 互動用的標記線（由網頁上的滑桿移動）
+        pl.add(f'<line id="{marker}" class="mkline" x1="{pl.X(0):.1f}" x2="{pl.X(0):.1f}" y1="{pl.t}" y2="{pl.t + pl.ph}"/>')
+        MK[marker] = (pl.X(0), pl.X(n_it))  # 輪數 0 與最後一輪的像素位置
     return pl.svg(title)
 
 tr_ = C.trace
 loss_fig = figure("訓練過程的「誤差值」曲線（對數損失）", curve_fig(
     [{"name": "訓練資料", "color": TRN, "pts": [(r["it"], r["tl"]) for r in tr_], "up": False},
-     {"name": "驗證資料", "color": VAL, "pts": [(r["it"], r["vl"]) for r in tr_], "up": True}], "對數損失（越低越好）", lambda v: f"{v:.2f}", title="訓練與驗證的對數損失"),
+     {"name": "驗證資料", "color": VAL, "pts": [(r["it"], r["vl"]) for r in tr_], "up": True}], "對數損失（越低越好）", lambda v: f"{v:.2f}", title="訓練與驗證的對數損失", marker="itline")
+    + '<div class="ctl"><label>拖曳滑桿，看牛頓法「第幾輪」的誤差：<b id="itv">0</b></label><input type="range" id="itr" min="0" max="' + str(n_it) + '" step="1" value="0" aria-label="牛頓法輪數"><div id="itout" class="out"></div></div>',
     how("「對數損失（log loss）」是常用的誤差值：模型給的機率和真實答案差越多、而且越有把握地答錯，數字越大。橫軸是牛頓法的第幾輪，縱軸是誤差。", "線往下走＝模型越學越準。水綠色是訓練用的資料，紫色是模型沒看過的驗證資料。",
         f"第 0 輪（什麼都不懂，每個人都猜 50%）誤差是 {tr_[0]['tl']:.3f}（＝ln 2，等於亂猜）；第 1 輪就掉到 {tr_[1]['tl']:.3f}；到第 3 輪之後幾乎不變（訓練 {tr_[3]['tl']:.4f}、驗證 {tr_[3]['vl']:.4f}），表示已經學完了。",
         "驗證誤差（紫）一直比訓練誤差（綠）高約 0.027，這是正常的：模型在自己看過的題目上總是比新題目答得好一點。差距很小，沒有嚴重的「背答案」。這張圖是用開發集的其中 1 折當驗證，不是測試集。"),
@@ -463,8 +470,10 @@ pl.axes([.1, .2, .3, .4, .5, .6, .7, .8, .9], [0, .2, .4, .6, .8, 1], xf=lambda 
 pl.line([(r["c"], r["sens"]) for r in cc], POS, dots=False); pl.line([(r["c"], r["spec"]) for r in cc], NEG, dots=False)
 pl.add(f'<line class="ref" x1="{pl.X(.5):.1f}" x2="{pl.X(.5):.1f}" y1="{pl.t}" y2="{pl.t + pl.ph}"/>')
 pl.label(0.86, 0.32, "敏感度", "start"); pl.label(0.15, 0.17, "特異度", "start")
+pl.add(f'<line id="cutline" class="mkline" x1="{pl.X(.5):.1f}" x2="{pl.X(.5):.1f}" y1="{pl.t}" y2="{pl.t + pl.ph}"/>'); CUTX = (pl.X(.05), pl.X(.95))  # 互動切點標記線
 c5 = next(r for r in cc if abs(r["c"] - .5) < 1e-9); c3 = next(r for r in cc if abs(r["c"] - .3) < 1e-9)
-cut_fig = figure("切點取捨：敏感度與特異度此消彼長", pl.svg("敏感度與特異度隨切點變化"),
+cut_fig = figure("切點取捨：敏感度與特異度此消彼長", pl.svg("敏感度與特異度隨切點變化")
+    + '<div class="ctl"><label>拖曳滑桿，自己調切點：<b id="cutv">0.50</b></label><input type="range" id="cutr" min="0.05" max="0.95" step="0.01" value="0.5" aria-label="切點"><div id="cutout" class="out"></div></div>',
     how("切點是「機率達到多少就說你是陽性」。切點低 → 容易判陽性 → 抓到更多病人（敏感度高）但誤報也多（特異度低）；切點高則相反。這張圖畫出兩者隨切點的變化。", "橘線＝敏感度、藍線＝特異度；虛線是目前使用的 0.5。兩條線的交會處大約是「兩者一樣好」的切點。",
         f"在 0.5 時敏感度 {c5['sens']:.2f}、特異度 {c5['spec']:.2f}；若把切點降到 0.3，敏感度升到 {c3['sens']:.2f}，特異度降到 {c3['spec']:.2f}。",
         "這張圖用的是開發集的「折外預測」（每個人都由沒看過他的模型預測），<b>不是用測試集畫的</b>，這樣才不會用測試集挑切點。要不要調整切點是決策問題，不是統計問題。"),
@@ -543,8 +552,9 @@ for k, v in fig_no.items():
 CSS = r"""
 :root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.10);--wash:rgba(25,25,25,.06);
 --s1:#257de0;--s2:#f47230;--tr:#00b894;--va:#6a4ce2;--mute:#a3a7ae;--d-neg:#257de0;--d-mid:#efefef;--d-pos:#ec4647;--fill-pos:var(--s2);--goodbg:#eef7f0;--warnbg:#fff6e8}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.08);
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.08);
 --s1:#338ced;--s2:#e76624;--tr:#00a888;--va:#9887ef;--mute:#6b6f76;--d-neg:#338ced;--d-mid:#383838;--d-pos:#eb6263;--goodbg:#14231a;--warnbg:#2a2113}}
+:root[data-theme=dark]{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--wash:rgba(255,255,255,.08);--s1:#338ced;--s2:#e76624;--tr:#00a888;--va:#9887ef;--mute:#6b6f76;--d-neg:#338ced;--d-mid:#383838;--d-pos:#eb6263;--goodbg:#14231a;--warnbg:#2a2113}
 @media print{:root{--fill-pos:url(#hatch)}body{background:#fff}.toc{display:none}figure,.tbl{break-inside:avoid}}
 *{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--ink);font:15px/1.7 system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC",sans-serif}
 .wrap{max-width:980px;margin:0 auto;padding:24px 20px 64px}h1{font-size:26px;margin:0 0 4px}h2{font-size:21px;margin:40px 0 8px;padding-top:12px;border-top:1px solid var(--grid)}
@@ -562,7 +572,7 @@ svg .ink{fill:var(--ink)}svg .mute{fill:var(--ink2);opacity:.8}.gl{stroke:var(--
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0 2px;color:var(--ink2);font-size:12.5px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .legend .dot{border-radius:50%;border:2.5px solid var(--va)}.legend .fill{background:var(--va)}.legend .hollow{background:var(--surface)}
 .how{margin-top:12px;border-left:4px solid var(--axis);background:var(--wash);border-radius:0 10px 10px 0;padding:8px 14px;font-size:14px}.how>div{margin:5px 0}.how b{display:inline-block;min-width:4.5em;color:var(--ink2);font-weight:650}
-.how .care{color:var(--ink)}.how .care b{color:#c2410c}@media(prefers-color-scheme:dark){.how .care b{color:#fb923c}}
+.how .care{color:var(--ink)}.how .care b{color:#c2410c}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .how .care b{color:#fb923c}}:root[data-theme=dark] .how .care b{color:#fb923c}
 details.tv{margin-top:6px;font-size:13px}details.tv summary{cursor:pointer;color:var(--ink2)}
 .tw{overflow:auto;max-height:480px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13.5px}th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--grid)}
 th:first-child,td:first-child{text-align:left}thead th{color:var(--ink2);font-size:12px;position:sticky;top:0;background:var(--surface)}tbody tr:hover{background:var(--wash)}
@@ -572,13 +582,63 @@ th:first-child,td:first-child{text-align:left}thead th{color:var(--ink2);font-si
 .split .row{display:flex;gap:3px;margin:4px 0}.split .seg{color:#fff;font-size:13px;padding:8px 10px;border-radius:6px;text-align:center}.split .sm .seg{padding:5px}.split .note{font-size:12.5px;color:var(--ink2)}
 .cm{display:grid;grid-template-columns:110px 1fr 1fr;gap:6px;max-width:460px;margin:8px auto;text-align:center}.cm .h{font-size:13px;color:var(--ink2);align-self:center}.cm .r{text-align:right;padding-right:8px}
 .cm .c{font-size:30px;font-weight:650;border-radius:10px;padding:10px;border:2px solid var(--axis)}.cm .c small{display:block;font-size:12px;font-weight:400;color:var(--ink2)}.cm .ok{border-color:#16a34a}.cm .bad{border-color:#dc2626}
+.toc a.on{color:var(--ink);font-weight:650;border-bottom:2px solid var(--s1)}.toc .tb{margin-left:auto;display:flex;gap:6px}
+.toc button{font:inherit;font-size:12px;color:var(--ink);background:var(--surface);border:1px solid var(--axis);border-radius:8px;padding:2px 10px;cursor:pointer}.toc button:hover{background:var(--wash)}
+svg [data-tip]{cursor:pointer;outline:none}svg [data-tip]:hover,svg [data-tip]:focus{filter:brightness(1.18) drop-shadow(0 0 3px var(--ink2))}
+.tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12.5px;line-height:1.5;padding:5px 9px;border-radius:8px;max-width:280px;opacity:0;transition:opacity .08s}.tip.on{opacity:.96}
+.ctl{margin:10px 0 2px;padding:10px 12px;border:1px dashed var(--axis);border-radius:10px;background:var(--wash)}.ctl label{font-size:13.5px}.ctl b{font-variant-numeric:tabular-nums;font-size:16px}
+.ctl input[type=range]{display:block;width:100%;margin:8px 0;accent-color:var(--s1)}.ctl .out{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 12px;font-size:13px}
+.ctl .out span{display:block;color:var(--ink2);font-size:11.5px}.ctl .out div{font-variant-numeric:tabular-nums;font-weight:650;font-size:15px}
+svg .mkline{stroke:var(--ink);stroke-width:2;stroke-dasharray:5 3}
 dl.gl2{display:grid;grid-template-columns:150px 1fr;gap:6px 14px}dl.gl2 dt{font-weight:650}dl.gl2 dd{margin:0;color:var(--ink2)}
 """
 HATCH = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" style="fill:var(--s2)"/><line x1="0" y1="0" x2="0" y2="7" stroke="rgba(0,0,0,.45)" stroke-width="2.4"/></pattern></defs></svg>'
-toc = '<nav class="toc">' + "".join(f'<a href="#{i}">{t}</a>' for i, t in (("s0", "摘要"), ("s1", "1 資料與流程"), ("s2", "2 缺失值與補值"), ("s3", "3 描述性統計"), ("s4", "4 評估方式"), ("s5", "5 訓練過程"), ("s6", "6 最終結果"), ("s7", "7 結論與限制"), ("s8", "附錄"))) + "</nav>"
+toc = '<nav class="toc">' + "".join(f'<a href="#{i}">{t}</a>' for i, t in (("s0", "摘要"), ("s1", "1 資料與流程"), ("s2", "2 缺失值與補值"), ("s3", "3 描述性統計"), ("s4", "4 評估方式"), ("s5", "5 訓練過程"), ("s6", "6 最終結果"), ("s7", "7 結論與限制"), ("s8", "附錄"))) + '<span class="tb"><button type="button" id="bt-all">展開全部數值表</button><button type="button" id="bt-theme">深／淺色</button></span></nav>'
+JS = r"""
+(function(){
+var D=window.RPT;
+// --- 提示框：把 SVG 的 <title> 換成立即顯示的提示框 ---
+var tip=document.createElement('div');tip.className='tip';document.body.appendChild(tip);
+document.querySelectorAll('svg title').forEach(function(t){var p=t.parentNode;p.setAttribute('data-tip',t.textContent);p.setAttribute('aria-label',t.textContent);p.setAttribute('tabindex','0');t.remove();});
+function show(el,x,y){tip.textContent=el.getAttribute('data-tip');tip.classList.add('on');var w=tip.offsetWidth,h=tip.offsetHeight;var l=Math.min(Math.max(8,x+14),innerWidth-w-8),t=y-h-12;if(t<8)t=y+18;tip.style.left=l+'px';tip.style.top=t+'px';}
+document.addEventListener('mousemove',function(e){var el=e.target.closest&&e.target.closest('[data-tip]');if(el)show(el,e.clientX,e.clientY);else tip.classList.remove('on');});
+document.addEventListener('focusin',function(e){var el=e.target.closest&&e.target.closest('[data-tip]');if(el){var r=el.getBoundingClientRect();show(el,r.left+r.width/2,r.top);}});
+document.addEventListener('focusout',function(){tip.classList.remove('on');});
+document.addEventListener('click',function(e){var el=e.target.closest&&e.target.closest('[data-tip]');if(el)show(el,e.clientX,e.clientY);else tip.classList.remove('on');});
+// --- 切點滑桿 ---
+var cr=document.getElementById('cutr');
+if(cr){var f3=function(v){return v.toFixed(3)};
+function cut(){var c=parseFloat(cr.value),tp=0,fn=0,fp=0,tn=0;
+for(var i=0;i<D.t.length;i++){var pos=D.p[i]>=c;if(D.t[i]){pos?tp++:fn++}else{pos?fp++:tn++}}
+document.getElementById('cutv').textContent=c.toFixed(2);
+var x=D.cx0+(c-0.05)/0.9*(D.cx1-D.cx0),ln=document.getElementById('cutline');ln.setAttribute('x1',x);ln.setAttribute('x2',x);
+var q=function(a,b){return b?f3(a/b):'—'};
+document.getElementById('cutout').innerHTML=[['敏感度（抓到的陽性）',q(tp,tp+fn)],['特異度（放行的陰性）',q(tn,tn+fp)],['陽性預測值',q(tp,tp+fp)],['陰性預測值',q(tn,tn+fn)],['漏掉（陽性被判陰性）',fn+' 人'],['誤報（陰性被判陽性）',fp+' 人']].map(function(a){return '<div><span>'+a[0]+'</span>'+a[1]+'</div>'}).join('')+'<div style="grid-column:1/-1;font-weight:400;font-size:12px;color:var(--ink2)">依開發集 '+D.t.length+' 人的折外預測計算，不是測試集。</div>';}
+cr.addEventListener('input',cut);cut();}
+// --- 訓練輪數滑桿 ---
+var ir=document.getElementById('itr');
+if(ir){function it(){var k=parseInt(ir.value),r=D.tr[k];document.getElementById('itv').textContent=k;
+var x=D.ix0+k/(D.tr.length-1)*(D.ix1-D.ix0),ln=document.getElementById('itline');ln.setAttribute('x1',x);ln.setAttribute('x2',x);
+var g=function(v){return v==null?'—':v.toFixed(4)};
+document.getElementById('itout').innerHTML=[['訓練誤差',g(r.tl)],['驗證誤差',g(r.vl)],['訓練 AUC',g(r.ta)],['驗證 AUC',g(r.va)],['最大調整量',r.step==null?'—':r.step.toExponential(2)]].map(function(a){return '<div><span>'+a[0]+'</span>'+a[1]+'</div>'}).join('');}
+ir.addEventListener('input',it);it();}
+// --- 目錄：捲到哪一章就標亮 ---
+var links={};document.querySelectorAll('.toc a').forEach(function(a){links[a.getAttribute('href').slice(1)]=a;});
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){Object.keys(links).forEach(function(k){links[k].classList.remove('on')});var a=links[e.target.id];if(a)a.classList.add('on');}})},{rootMargin:'-20% 0px -70% 0px'});
+document.querySelectorAll('section[id]').forEach(function(s){io.observe(s)});}
+// --- 工具列：展開全部數值表、深淺色切換 ---
+var all=document.getElementById('bt-all'),open=false;
+all.addEventListener('click',function(){open=!open;document.querySelectorAll('details.tv').forEach(function(d){d.open=open});all.textContent=open?'收合全部數值表':'展開全部數值表';});
+var root=document.documentElement,th=document.getElementById('bt-theme');
+th.addEventListener('click',function(){var dark=(root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark';root.setAttribute('data-theme',dark?'light':'dark');});
+})();
+"""
+import json as _json
+RPT = {"t": C.oof_truth, "p": [round(v, 4) for v in C.oof_prob], "cx0": CUTX[0], "cx1": CUTX[1], "ix0": MK["itline"][0], "ix1": MK["itline"][1],
+       "tr": [{"tl": r["tl"], "vl": r["vl"], "ta": r["ta"], "va": r["va"], "step": r["step"]} for r in C.trace]}  # 互動用資料
 page = f'''<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>糖尿病預測模型｜最終模型分析報告</title><style>{CSS}</style></head><body>{HATCH}<div class="wrap">
-<h1>糖尿病預測模型｜最終模型分析報告</h1><p class="sub">從資料處理、補值、描述性統計，到模型訓練與最終結果。每張圖表下方都有「這是什麼／怎麼看／代表什麼／要小心什麼」。</p>{toc}{body}</div></body></html>'''
+<h1>糖尿病預測模型｜最終模型分析報告</h1><p class="sub">從資料處理、補值、描述性統計，到模型訓練與最終結果。每張圖表下方都有「這是什麼／怎麼看／代表什麼／要小心什麼」。</p>{toc}{body}</div><script>window.RPT={_json.dumps(RPT)};{JS}</script></body></html>'''
 OUT.parent.mkdir(exist_ok=True)  # 建立輸出資料夾
 OUT.write_text(page, encoding="utf-8")  # 寫出報告
 print(f"已寫出 {OUT.relative_to(HERE)}（{OUT.stat().st_size / 1024:.0f} KB）：{FIG[0]} 張圖、{TAB[0]} 張表")  # 摘要
